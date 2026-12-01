@@ -1,72 +1,70 @@
 <p align="center">
-  <img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="Vector Gateway Interface (VGI)" width="320">
+  <a href="https://query.farm">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/logo/wordmark-dark.svg">
+      <img src="https://query.farm/media-kit/logo/wordmark-light.svg" alt="Query.Farm" width="300">
+    </picture>
+  </a>
 </p>
 
-# Query DataHub Datasets, Lineage, Glossary and Data Quality in DuckDB
+<h1 align="center">Query DataHub Datasets, Lineage, Glossary and Data Quality in DuckDB</h1>
 
-> **vgi-datahub** · a [Query.Farm](https://query.farm) VGI worker
+<p align="center">
+  <a href="https://github.com/Query-farm/vgi-datahub/actions/workflows/ci.yml"><img src="https://github.com/Query-farm/vgi-datahub/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Query-farm/vgi-datahub/releases/latest"><img src="https://img.shields.io/github/v/release/Query-farm/vgi-datahub?sort=semver&color=45632F" alt="Latest release"></a>
+  <a href="https://query.farm/products/orchard/connectors/datahub/"><img src="https://img.shields.io/badge/docs-Orchard-D9A441" alt="Documentation on Orchard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-0BSD-blue" alt="License: 0BSD"></a>
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/shields/vgi-worker.svg" alt="vgi worker: query.farm" height="20"></a>
+</p>
 
-[![CI](https://github.com/Query-farm/vgi-datahub/actions/workflows/ci.yml/badge.svg)](https://github.com/Query-farm/vgi-datahub/actions/workflows/ci.yml)
-[![vgi worker: query.farm](https://query.farm/media-kit/shields/vgi-worker.svg)](https://query.farm)
+<p align="center"><b>vgi-datahub</b> · a <a href="https://query.farm/vgi/">VGI</a> worker by <a href="https://query.farm">Query.Farm</a></p>
 
-[DataHub](https://datahub.com) (open source, and the hosted DataHub Cloud / Acryl) is a
-metadata catalog: it indexes your warehouse tables and their schemas, BI dashboards and
-charts, pipelines and tasks, who owns them, how they are tagged and classified, how data
-flows between them, and whether their quality checks pass. This worker reads that metadata
-graph through DataHub's GraphQL API and exposes it as typed DuckDB tables, read-only:
+Datasets, columns, owners, glossary, lineage, assertions and usage from DataHub as SQL.
 
-- **Assets**: datasets with platform, `database.schema.table` and governance metadata;
-  their columns with types, nullability, keys and column-level tags / glossary terms;
-  containers, dashboards, charts, pipelines (data flows) and tasks (data jobs).
-- **Governance**: owners (users and groups, by ownership type), tags, glossary terms and
-  nodes, domains, data products, users and groups.
-- **Lineage**: direct upstream → downstream edges at dataset and column level, and a
-  multi-hop `lineage()` traversal for impact analysis.
-- **Quality and usage**: assertions with their latest status, assertion run history,
-  dataset profiles, write operations, usage statistics and incidents.
-- **Search**: DataHub's search bar as a table function, with tag / glossary term / owner
-  filters.
+<p align="center">
+  <a href="https://query.farm/products/orchard/connectors/datahub/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://query.farm/media-kit/products/orchard/orchard-banner-dark.png">
+      <img src="https://query.farm/media-kit/products/orchard/orchard-banner-light.png" alt="Documentation and hosting on Orchard: every function and table with runnable examples; run it yourself or let Query.Farm host it" width="640">
+    </picture>
+  </a>
+</p>
 
 ## Quick start
 
 ```sql
-INSTALL vgi FROM community;
-LOAD vgi;
-ATTACH 'datahub' (TYPE vgi, LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-datahub@v0.2.0 vgi-datahub-worker');
-
-CREATE SECRET datahub (TYPE datahub, GMS_URL 'http://localhost:8080', TOKEN '<personal access token>');
-
--- Snowflake tables nobody owns.
-SELECT qualified_name FROM datahub.main.datasets
-WHERE platform = 'snowflake' AND len(owners) = 0 ORDER BY qualified_name;
-
--- Columns tagged PII.
-SELECT qualified_name, column_name FROM datahub.main.columns WHERE list_contains(tags, 'pii');
-
--- What breaks if this raw table changes?
-SELECT entity_type, name, degree
-FROM datahub.main.lineage(datahub.main.dataset_urn('snowflake', 'analytics.raw.orders'),
-                          direction := 'downstream', max_hops := 5)
-ORDER BY degree;
-
--- Failing quality checks.
-SELECT qualified_name, assertion_type, description, last_run_at
-FROM datahub.main.assertions WHERE last_status = 'failed';
-```
-
-With DuckDB 2.0 instead of Haybarn, load the extension from the Query.Farm repository:
-
-```sql
 SET allow_extension_repositories = 'allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';
+
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
+    WITH PREFIX 'https://duckdb-extensions.query.farm';
+
 INSTALL vgi FROM query_farm;
 LOAD vgi FROM query_farm;
+
+ATTACH 'datahub' AS datahub (
+  TYPE vgi,
+  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-datahub@v0.2.0 vgi-datahub-worker'
+);
+
+-- Snowflake datasets per schema (platform pushes down)
+SELECT schema, count(*) AS tables
+FROM datahub.main.datasets
+WHERE platform = 'snowflake'
+GROUP BY schema
+ORDER BY tables DESC;
+
+-- Datasets nobody owns
+SELECT qualified_name, domain
+FROM datahub.main.datasets
+WHERE len(owners) = 0 AND NOT deprecated
+ORDER BY qualified_name;
+
+-- Columns tagged PII
+SELECT qualified_name, column_name
+FROM datahub.main.columns
+WHERE list_contains(tags, 'pii')
+ORDER BY qualified_name, column_name;
 ```
-
-From a source checkout: `make build`, then
-`LOCATION '/abs/path/to/vgi-datahub/.venv/bin/vgi-datahub-worker'`.
-
-vgi-datahub 0.2.0 speaks VGI protocol 3.4, so it needs Haybarn 2.0.1 or newer (Haybarn 2.0.0 loads a 3.3 `vgi` extension that cannot attach it).
 
 ## Connect to DataHub
 
@@ -87,121 +85,24 @@ Keep one `datahub` secret per session (`CREATE OR REPLACE SECRET` to switch serv
 `429 Too Many Requests` and 5xx responses are retried with exponential backoff, honouring
 `Retry-After`.
 
-## Tables and functions
+## Documentation
 
-All objects are in `datahub.main`.
+- **[Orchard: Query DataHub Datasets, Lineage, Glossary and Data Quality](https://query.farm/products/orchard/connectors/datahub/)**: every function and table, with examples you can run, and setup for each way to run the worker (release binary, signed Docker image, or your own server).
+- [Catalog reference](https://query.farm/products/orchard/connectors/datahub/#catalog): the full list of functions and tables with their arguments and columns.
+- [What is VGI?](https://query.farm/vgi/): the protocol that connects workers like this one to DuckDB.
 
-| Object | One row per | Pushdown |
-|---|---|---|
-| `datasets` | dataset: platform, instance, environment, database / schema / name, `qualified_name`, subtype, description, owners / tags / glossary_terms lists, domain, container, deprecated, custom properties, created / updated / ingested times, links | `id` (= / IN, fetched by URN), `platform`, `environment`, `domain_id`, `container_id` |
-| `columns` | schema field: name (nested fields dotted), raw field path, position, DataHub and native type, nullable, primary key, description, tags, glossary terms (ingested and UI-edited merged) | `dataset_id`, `platform` |
-| `containers` | database / schema / project / folder, with its root-first path | `id`, `platform`, `parent_container_id`, `domain_id` |
-| `dashboards`, `charts` | BI dashboard / chart with owners, tags, domain, refresh and view counts, links | `id`, `platform`, `domain_id` |
-| `data_flows`, `data_jobs` | pipeline / task (Airflow DAG and task, ...); tasks list their input and output dataset URNs | `id`, `platform`, `domain_id` |
-| `owners` | (entity, owner) across datasets, dashboards, charts, pipelines, tasks, containers, domains, data products, glossary and tags; owner type (user / group) and ownership type | `entity_id`, `entity_type`, `owner_id` |
-| `tags`, `glossary_terms`, `glossary_nodes` | tag / term / node definition (terms with definition, source and parent path) | `id` (terms also `domain_id`) |
-| `domains`, `data_products` | domain (with parent and asset count) / data product (with domain and asset count) | `id` (products also `domain_id`) |
-| `users`, `groups` | DataHub user / group | `id` |
-| `lineage_edges` | direct edge: `level` `'dataset'` (entity → entity, with relationship) or `'column'` (column → column, with transformation and query) | `downstream_id`, `downstream_type`, `downstream_platform` |
-| `assertions` | assertion (native monitors, dbt / Great Expectations tests) with its latest status | `dataset_id`, `platform` |
-| `assertion_results` | assertion run: status, observed value, row counts, native results | `run_at` range → DataHub time window, `dataset_id`, `platform` |
-| `dataset_profiles` | profile: row / column counts, size, per-column statistics | `profiled_at` range → time window, `dataset_id`, `platform` |
-| `operations` | reported write (INSERT, UPDATE, DDL, ...) with actor and rows affected | `reported_at` range → time window, `dataset_id`, `platform` |
-| `usage` | dataset with usage stats: query count, distinct users, top users, top columns, 30-day summary | `time_range` (one value; default `MONTH`), `dataset_id`, `platform` |
-| `incidents` | incident on a dataset: type, title, state, stage, priority, source, times | `state`, `dataset_id`, `platform` |
-| `search(query, tag :=, glossary_term :=, owner :=)` | search hit across datasets, dashboards, charts, pipelines, tasks, containers, domains, data products, glossary, tags, users, groups | the named arguments, `entity_type`, `platform`, `domain_id` |
-| `lineage(id, direction := 'upstream', max_hops := 3)` | entity reachable from `id`, with `degree` and URN `paths` | `entity_type`, `platform`; `max_hops` → DataHub's `degree` filter |
-| `dataset_qualified_name(urn)` | scalar, offline: the lower-cased `database.schema.table` join key of a dataset URN | — |
-| `parse_dataset_urn(urn)` | scalar, offline: `STRUCT(platform, name, environment, database, schema, table_name, qualified_name)` | — |
-| `dataset_urn(platform, name[, environment])` | scalar, offline: build a dataset URN (environment must be a constant) | — |
+<p align="center">
+  <a href="https://query.farm/vgi/"><img src="https://query.farm/media-kit/products/vgi/vgi-logo.png" alt="VGI: Vector Gateway Interface" width="160"></a>
+</p>
 
-**How pushdown works.** Equality / `IN` filters on the columns above become DataHub search
-`orFilters` (`platform`, `origin`, `domains`, `container`, `owners`, `tags`,
-`glossaryTerms`) or the search `types`; an `=` / `IN` on the table's id column skips search
-entirely and fetches those URNs with `entities(urns:)`. Child tables (`columns`,
-`assertions`, `assertion_results`, `dataset_profiles`, `operations`, `usage`, `incidents`)
-are read through their dataset, so `WHERE dataset_id = '<urn>'` turns a catalog-wide scroll
-into one request. Time ranges become the `startTimeMillis` / `endTimeMillis` of DataHub's
-timeseries queries. DuckDB re-applies every predicate, so pushdown only narrows what is
-fetched. Without a time filter the timeseries tables read the newest 100 events per dataset
-(per assertion for `assertion_results`); with one, up to 1000.
+## Development
 
-**Pagination.** Scans use `scrollAcrossEntities` / `scrollAcrossLineage`; the scroll id and
-the resolved plan live in the scan's state, so a long scan resumes on any worker process
-over the HTTP transport.
-
-## Shared data-catalog vocabulary
-
-`vgi-datahub` is the first of the Query.Farm data-catalog workers; `vgi-openmetadata` and
-`vgi-unity-catalog` use the same table names and columns so catalogs can be `UNION ALL`-ed
-and joined to the lineage and BI workers.
-
-**Common columns** (every entity table):
-
-| Column | Type | Meaning |
-|---|---|---|
-| `catalog_tool` | `VARCHAR NOT NULL` | `'datahub'`, `'openmetadata'`, `'unity_catalog'` |
-| `id` | `VARCHAR NOT NULL` | the tool's stable identifier (DataHub: the URN; OpenMetadata: the entity UUID or FQN; Unity Catalog: the full name) |
-| `platform` | `VARCHAR` | source system, lower-case (`snowflake`, `bigquery`, `postgres`, `kafka`, `looker`, `airflow`, `databricks`, ...) |
-| `qualified_name` | `VARCHAR` | datasets: lower-cased `database.schema.table` (fewer parts when the platform has fewer; full lower-cased name for topics / paths). The join key to `vgi-dbt`, `vgi-openlineage` and `vgi-looker` (`explore_tables`) |
-| `description` | `VARCHAR` | the curated (UI-edited) description first, else the ingested one |
-| `created_at`, `updated_at` | `TIMESTAMPTZ` | as reported by the source platform |
-| `url` | `VARCHAR` | link to the entity in the catalog's UI |
-
-Child tables reference their parent as `dataset_id` (or `entity_id` + `entity_type` for
-owners) instead of `id`, and repeat `platform` and `qualified_name`.
-
-**Tables** (columns beyond the common ones that siblings should match):
-
-| Table | Key columns |
-|---|---|
-| `datasets` | `environment`, `database`, `schema`, `name`, `subtype`, `owners` / `tags` / `glossary_terms` (`VARCHAR[]`), `domain_id`, `domain`, `container_id`, `deprecated` |
-| `columns` | `dataset_id`, `column_name`, `ordinal_position` (1-based), `data_type`, `native_data_type`, `nullable`, `is_primary_key`, `tags`, `glossary_terms` |
-| `owners` | `entity_id`, `entity_type`, `entity_name`, `owner_id`, `owner_type` (`'user'` / `'group'`), `owner_name`, `owner_email`, `ownership_type` |
-| `tags`, `glossary_terms` | definitions: `id`, `name`, `description` (terms: `parent_node_id`, `parent_path`) |
-| `domains` | `id`, `name`, `description`, `parent_domain_id`, `asset_count` |
-| `lineage_edges` | `level` (`'dataset'` / `'column'`), `upstream_id`, `upstream_type`, `upstream_qualified_name`, `upstream_column`, `downstream_id`, `downstream_type`, `downstream_qualified_name`, `downstream_column`, `transformation` |
-| `assertions` | data-quality tests: `id`, `dataset_id`, `assertion_type`, `column_names`, `last_status`, `last_run_at` |
-| `assertion_results` | test runs: `assertion_id`, `dataset_id`, `run_at`, `status` (`'passed'` / `'failed'` / `'error'` / `'init'`), `actual_value`, `row_count`, `unexpected_count` |
-| `usage` | `dataset_id`, `time_range`, `query_count`, `unique_user_count`, `top_users`, `top_columns` |
-
-Entity types are lower-case snake (`dataset`, `dashboard`, `chart`, `data_flow`, `data_job`,
-`container`, `glossary_term`, ...).
-
-```sql
--- dbt models whose DataHub dataset has a failing assertion.
-SELECT m.unique_id, a.description
-FROM dbt.main.nodes('target/manifest.json') m
-JOIN datahub.main.assertions a
-  ON a.qualified_name = lower(concat_ws('.', m.db_name, m.db_schema, m.alias))
-WHERE m.resource_type = 'model' AND a.last_status = 'failed';
+```sh
+make check   # everything CI runs: lint, unit tests, SQL tests, metadata lint
 ```
 
-## Testing
+## License
 
-`make check` runs ruff / mypy / pydoclint, the unit tests, the SQL suite over the stdio,
-launch and HTTP transports, and the metadata linter (score 100, zero findings at `info`).
-
-DataHub's quickstart (Kafka, Elasticsearch, MySQL, GMS) is far too heavy for CI, so the
-tests run against a **strict replay server**, `test/mock_datahub/server.py`:
-
-- it parses and validates every incoming query against **DataHub's own GraphQL schema**,
-  vendored unmodified from DataHub **v1.8.0** in `test/datahub_schema/`, and executes it
-  with graphql-core over GraphQL-shaped records in `test/fixtures/datahub.json`
-  (regenerate with `test/fixtures/build_fixture.py`) — an unknown field, argument or
-  mistyped variable fails exactly as on a real DataHub;
-- it only accepts the worker's named operations, and only facet fields DataHub indexes;
-- one instance answers the first sighting of every third request with `429 Retry-After`,
-  one requires a bearer token, and one refuses unfiltered dataset scans, so the SQL suite
-  proves pushdown happened; `GET /__requests` exposes the received operations and
-  variables to the unit tests.
-
-The unit tests also validate every query document against the pinned schema directly. CI
-needs no network beyond package installs.
-
-## Authorship & License
+0BSD, see [LICENSE](LICENSE). Written by [Query.Farm](https://query.farm).
 
 Copyright 2026 Query Farm LLC - https://query.farm
-
-Licensed under the BSD Zero Clause License (0BSD); see [LICENSE](LICENSE). The vendored
-DataHub GraphQL schema in `test/datahub_schema/` is Apache-2.0, from the DataHub project.
